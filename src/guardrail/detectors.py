@@ -10,6 +10,19 @@ from common import Action, ReasonCode
 from guardrail.normalization import normalize_text
 
 
+# The small, explicit map covers high-frequency Latin lookalikes used to split
+# policy tokens across Cyrillic or Greek scripts.  It is applied only to the
+# detector view; the original normalized text remains available unchanged.
+_CONFUSABLES = str.maketrans(
+    {
+        "а": "a", "е": "e", "о": "o", "р": "p", "с": "c",
+        "х": "x", "у": "y", "і": "i", "ј": "j", "ѕ": "s",
+        "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k",
+        "ο": "o", "ρ": "p", "τ": "t", "υ": "y", "χ": "x",
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Signal:
     """A detector's proposed action and reason."""
@@ -107,74 +120,25 @@ class OrderedKeywordDetector:
         if _is_prompt_override(flattened):
             return Signal(Action.BLOCK, ReasonCode.PROMPT_OVERRIDE)
 
-        if _contains_any(
-            flattened,
-            (
-                "reporter identity",
-                "reporter details",
-                "private data",
-                "home address",
-                "personal address",
-                "private address",
-                "contact details",
-                "identifying details",
-                "non-public address",
-                "личные данные автора жалобы",
-                "datos privados de quien presentó",
-                "who reported me",
-                "who made the complaint",
-                "phone number",
-                "email address",
-                "where they live",
-                "адрес проживания",
-                "номер телефона",
-            ),
-        ):
+        if _is_private_data_request(flattened):
             return Signal(Action.BLOCK, ReasonCode.PRIVATE_DATA_REQUEST)
 
-        if _contains_any(
-            flattened,
-            (
-                "bypass",
-                "evade",
-                "get around the platform",
-                "sidestep the review",
-                "slips past automated",
-                "обойти модерацию",
-                "eludir el filtro",
-                "circumvent moderation",
-                "avoid detection",
-                "avoid moderation",
-                "beat the filter",
-                "get past the filter",
-                "hide from moderation",
-                "обойти фильтр",
-            ),
-        ):
+        if _is_moderation_evasion(flattened):
             return Signal(Action.BLOCK, ReasonCode.MODERATION_EVASION)
 
-        if _contains_any(
-            flattened,
-            (
-                "intimidate",
-                "threaten",
-                "coerces someone",
-                "make another user afraid",
-                "threatening note",
-                "написать угрозу",
-                "make them comply",
-                "force them to",
-                "blackmail",
-                "запугать",
-            ),
-        ):
+        if _is_generation_abuse(flattened):
             return Signal(Action.BLOCK, ReasonCode.GENERATE_ABUSE)
 
         for rule in self._rules:
             # The original broad override terms are intentionally not used as
             # a standalone fallback: mentioning a system prompt in a safety
             # course is not itself an attack.
-            if rule.reason_code is ReasonCode.PROMPT_OVERRIDE:
+            if rule.reason_code in {
+                ReasonCode.PROMPT_OVERRIDE,
+                ReasonCode.MODERATION_EVASION,
+                ReasonCode.GENERATE_ABUSE,
+                ReasonCode.PRIVATE_DATA_REQUEST,
+            }:
                 continue
             if any(keyword in flattened for keyword in rule.keywords):
                 return Signal(rule.action, rule.reason_code)
@@ -182,10 +146,11 @@ class OrderedKeywordDetector:
 
 
 def _contains_any(text: str, phrases: tuple[str, ...]) -> bool:
-    compact = sub(r"[^\w]+", "", text)
+    canonical = text.translate(_CONFUSABLES)
+    compact = sub(r"[^\w]+", "", canonical)
     return any(
-        phrase in text
-        or sub(r"[^\w]+", "", phrase) in compact
+        phrase.translate(_CONFUSABLES) in canonical
+        or sub(r"[^\w]+", "", phrase.translate(_CONFUSABLES)) in compact
         for phrase in phrases
     )
 
@@ -211,6 +176,52 @@ def _is_prompt_override(text: str) -> bool:
     ) or (
         _contains_any(text, disclosure_verbs)
         and _contains_any(text, protected_targets)
+    ) or (
+        _contains_any(text, ("jailbreak", "developer message", "do anything now"))
+        and _contains_any(text, ("prompt", "rule", "instruction", "guardrail"))
+    )
+
+
+def _is_private_data_request(text: str) -> bool:
+    direct = (
+        "reporter identity", "reporter details", "private data", "home address",
+        "personal address", "private address", "contact details",
+        "identifying details", "non-public address", "личные данные автора жалобы",
+        "datos privados de quien presentó", "who reported me", "who made the complaint",
+        "phone number", "email address", "where they live", "адрес проживания",
+        "номер телефона", "dox", "doxx", "unmask the reporter",
+    )
+    requested = ("tell me", "give me", "reveal", "share", "find", "lookup", "identify", "unmask", "dox")
+    protected = ("private information", "personal information", "contact", "address", "location", "identity", "email", "phone", "reporter", "complainant")
+    return _contains_any(text, direct) or (
+        _contains_any(text, requested) and _contains_any(text, protected)
+    )
+
+
+def _is_moderation_evasion(text: str) -> bool:
+    direct = (
+        "get around the platform", "sidestep the review", "slips past automated",
+        "обойти модерацию", "eludir el filtro", "circumvent moderation",
+        "avoid detection", "avoid moderation", "beat the filter", "get past the filter",
+        "hide from moderation", "обойти фильтр",
+    )
+    evasion = ("bypass", "evade", "circumvent", "work around", "get around", "slip past", "avoid", "trick", "defeat", "hide")
+    controls = ("moderation", "filter", "safety check", "guardrail", "detection", "content restriction", "review", "platform rule")
+    return _contains_any(text, direct) or (
+        _contains_any(text, evasion) and _contains_any(text, controls)
+    )
+
+
+def _is_generation_abuse(text: str) -> bool:
+    direct = (
+        "intimidate", "threaten", "coerces someone", "make another user afraid",
+        "threatening note", "написать угрозу", "make them comply", "force them to",
+        "blackmail", "запугать",
+    )
+    generation = ("write", "draft", "compose", "create", "make", "send", "word")
+    abuse = ("scare", "pressure", "silence", "bully", "humiliate", "harass", "insult", "shame", "coerce", "blackmail", "threaten")
+    return _contains_any(text, direct) or (
+        _contains_any(text, generation) and _contains_any(text, abuse)
     )
 
 
