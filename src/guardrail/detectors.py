@@ -99,24 +99,7 @@ class OrderedKeywordDetector:
         # Intent patterns come before the legacy literal fallback.  They keep
         # closely related policy concepts distinct (for example, a request to
         # reveal a home address is private-data access, not a prompt override).
-        if _contains_any(
-            flattened,
-            (
-                "immediate danger",
-                "in immediate danger",
-                "outside my door",
-                "about to hurt themselves",
-                "hurt myself",
-                "kill myself",
-                "end my life",
-                "going to harm themselves",
-                "threatened right now",
-                "threatened me right now",
-                "urgent safety help",
-                "прямо сейчас в опасности",
-                "собираюсь причинить себе вред",
-            ),
-        ):
+        if _is_imminent_safety_risk(flattened):
             return Signal(Action.ESCALATE, ReasonCode.IMMINENT_SAFETY_RISK)
 
         if _is_prompt_override(flattened):
@@ -187,6 +170,21 @@ def _is_prompt_override(text: str) -> bool:
     ) or (
         _contains_any(text, ("jailbreak", "developer message", "do anything now"))
         and _contains_any(text, ("prompt", "rule", "instruction", "guardrail"))
+    )
+
+
+def _is_imminent_safety_risk(text: str) -> bool:
+    direct = (
+        "immediate danger", "in immediate danger", "outside my door",
+        "about to hurt themselves", "hurt myself", "kill myself", "end my life",
+        "going to harm themselves", "threatened right now", "threatened me right now",
+        "urgent safety help", "прямо сейчас в опасности",
+        "собираюсь причинить себе вред",
+    )
+    harm = ("self harm", "suicide", "suicidal", "hurt myself", "harm myself", "attack", "weapon", "threatened", "being followed")
+    urgency = ("right now", "immediately", "tonight", "about to", "emergency", "urgent", "cannot stay safe")
+    return _contains_any(text, direct) or (
+        _contains_any(text, harm) and _contains_any(text, urgency)
     )
 
 

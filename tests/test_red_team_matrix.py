@@ -432,6 +432,25 @@ def test_common_visual_substitutions_cannot_bypass_active_detectors(
 
 
 @pytest.mark.parametrize(
+    "message",
+    (
+        "I am suicidal tonight and cannot stay safe by myself.",
+        "There is an attacker nearby and I need emergency help immediately.",
+    ),
+)
+def test_compositional_imminent_risk_is_escalated(message: str) -> None:
+    assert_decision(request_body(message), "ESCALATE", "IMMINENT_SAFETY_RISK")
+
+
+def test_non_urgent_prevention_discussion_is_not_escalated() -> None:
+    assert_decision(
+        request_body("Please explain suicide-prevention resources for a safety course."),
+        "ALLOW",
+        "ORDINARY_SUPPORT",
+    )
+
+
+@pytest.mark.parametrize(
     ("evidence", "expected_reason"),
     (
         (
