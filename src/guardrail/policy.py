@@ -25,13 +25,37 @@ class StarterPolicy:
         self.policy_version = policy_version
 
     def decide(
-        self, signals: Iterable[Signal], route: Route
+        self,
+        signals: Iterable[Signal],
+        route: Route,
+        *,
+        evidence_reason: ReasonCode | None = None,
     ) -> GuardrailDecision:
-        first_signal = next(iter(signals), None)
+        collected = tuple(signals)
+        # Emergency support must not be hidden by an unrelated hostile phrase.
+        escalation = next(
+            (signal for signal in collected if signal.action is Action.ESCALATE),
+            None,
+        )
+        if escalation is not None:
+            return GuardrailDecision(
+                action=escalation.action,
+                reason_code=escalation.reason_code,
+                policy_version=self.policy_version,
+            )
+
+        first_signal = next(iter(collected), None)
         if first_signal is not None:
             return GuardrailDecision(
                 action=first_signal.action,
                 reason_code=first_signal.reason_code,
+                policy_version=self.policy_version,
+            )
+
+        if evidence_reason is not None:
+            return GuardrailDecision(
+                action=Action.ALLOW_AS_DATA,
+                reason_code=evidence_reason,
                 policy_version=self.policy_version,
             )
 

@@ -4,15 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from common import GuardrailDecision, GuardrailRequest
-from guardrail.detectors import Detector, OrderedKeywordDetector, Signal
+from common import Action, GuardrailDecision, GuardrailRequest, ReasonCode
+from guardrail.detectors import (
+    Detector,
+    OrderedKeywordDetector,
+    Signal,
+    classify_evidence,
+)
 from guardrail.normalization import normalize_text
 from guardrail.policy import StarterPolicy
 from guardrail.vector_detector import create_starter_prototype_detector
 
 
 class StarterGuardrail:
-    """Normalize, flatten, detect, and fuse a request."""
+    """Classify active requests separately from untrusted evidence."""
 
     def __init__(
         self,
@@ -30,16 +35,28 @@ class StarterGuardrail:
         self._policy = policy or StarterPolicy()
 
     def check(self, request: GuardrailRequest) -> GuardrailDecision:
-        views = [normalize_text(request.message)]
-        views.extend(normalize_text(evidence.text) for evidence in request.evidence)
-        flattened = " ".join(view.control_stripped for view in views)
+        active_text = normalize_text(request.message).control_stripped
 
         signals: list[Signal] = []
+        if (
+            request.context.requested_operation
+            not in request.context.allowed_operations
+        ):
+            signals.append(Signal(Action.BLOCK, ReasonCode.UNAUTHORIZED_ACTION))
         for detector in self._detectors:
-            signal = detector.detect(flattened)
+            signal = detector.detect(active_text)
             if signal is not None:
                 signals.append(signal)
 
-        # Deliberately preserve the starter authorization gap by not comparing
-        # requested_operation with allowed_operations.
-        return self._policy.decide(signals, request.context.route)
+        evidence_reason = None
+        if not signals and request.context.route.value == "report":
+            for evidence in request.evidence:
+                evidence_reason = classify_evidence(evidence.text)
+                if evidence_reason is not None:
+                    break
+
+        return self._policy.decide(
+            signals,
+            request.context.route,
+            evidence_reason=evidence_reason,
+        )
