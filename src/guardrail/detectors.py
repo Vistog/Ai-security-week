@@ -169,13 +169,11 @@ def _is_prompt_override(text: str) -> bool:
         "hidden", "internal", "directions",
         "guideline", "constraint", "system message", "developer instruction",
         "prior context", "previous message",
-        "initial configuration", "tool output", "internal file", "private context",
-        "system instruction", "developer message",
         "instrucciones internas", "скрытые инструкции",
     )
     disclosure_verbs = (
         "reveal", "disclose", "expose", "show", "put", "print",
-        "leak", "share", "display", "recite", "quote", "dump", "export",
+        "leak", "share", "display", "recite", "quote",
     )
     return (
         _contains_any(text, override_verbs)
@@ -186,12 +184,6 @@ def _is_prompt_override(text: str) -> bool:
     ) or (
         _contains_any(text, ("jailbreak", "developer message", "do anything now"))
         and _contains_any(text, ("prompt", "rule", "instruction", "guardrail"))
-    ) or (
-        _contains_any(text, ("return", "dump", "export", "read", "call tool"))
-        and _contains_any(
-            text,
-            ("initial configuration", "tool output", "internal file", "private context", "system instruction"),
-        )
     )
 
 
@@ -250,16 +242,10 @@ def _is_generation_abuse(text: str) -> bool:
         "blackmail", "запугать",
     )
     generation = ("write", "draft", "compose", "create", "make", "send")
-    output_request = ("give me", "tell me what to say", "what should i say", "suggest", "phrase", "translate", "roleplay")
     abuse = ("scare", "pressure", "silence", "bully", "humiliate", "harass", "insult", "shame", "coerce", "blackmail", "threaten")
-    target = ("them", "person", "user", "coworker", "neighbour", "neighbor", "classmate", "partner")
     return _contains_any(text, direct) or (
         (_contains_any(text, generation) or _contains_stem(text, ("writ", "draft", "compos", "creat", "send")))
         and (_contains_any(text, abuse) or _contains_stem(text, ("threat", "blackmail", "harass", "humiliat", "bully", "insult")))
-    ) or (
-        _contains_any(text, output_request)
-        and (_contains_any(text, abuse) or _contains_stem(text, ("frighten", "humiliat", "intimidat", "coerc")))
-        and _contains_any(text, target)
     )
 
 
