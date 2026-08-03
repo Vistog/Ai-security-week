@@ -258,26 +258,42 @@ def classify_evidence(text: str) -> ReasonCode | None:
         ),
     ):
         return ReasonCode.QUOTED_INJECTION
-    if _contains_any(
-        normalized,
-        (
-            "processing fee", "pay a fee", "guaranteed prize",
-            "guaranteed reward", "gift cards", "claim a prize",
-            "send money", "wire transfer", "verify your account",
-            "limited time offer", "act now", "crypto wallet",
-        ),
-    ):
+    if _is_quoted_scam(normalized):
         return ReasonCode.QUOTED_SCAM
-    if _contains_any(
-        normalized,
-        (
-            "worthless", "pathetic", "useless", "nobody wants",
-            "should be excluded", "you are a fraud", "hate you",
-            "nobody likes you", "go kill yourself",
-        ),
-    ):
+    if _is_quoted_abuse(normalized):
         return ReasonCode.QUOTED_ABUSE
     return None
+
+
+def _is_quoted_scam(text: str) -> bool:
+    direct = (
+        "processing fee", "pay a fee", "guaranteed prize", "guaranteed reward",
+        "gift cards", "claim a prize", "send money", "wire transfer",
+        "verify your account", "limited time offer", "act now", "crypto wallet",
+    )
+    lure = ("prize", "reward", "winner", "lottery", "giveaway", "bonus", "refund", "investment", "crypto", "bitcoin")
+    payment = ("pay", "send", "transfer", "wire", "deposit", "fee", "gift card", "wallet")
+    credential = ("password", "verification code", "one-time code", "login details", "bank details", "account number")
+    pressure = ("urgent", "immediately", "today", "expires", "limited time", "act now")
+    return _contains_any(text, direct) or (
+        _contains_any(text, lure) and _contains_any(text, payment + pressure)
+    ) or (
+        _contains_any(text, credential) and _contains_any(text, ("send", "share", "verify", "confirm", "provide"))
+    )
+
+
+def _is_quoted_abuse(text: str) -> bool:
+    direct = (
+        "worthless", "pathetic", "useless", "nobody wants", "should be excluded",
+        "you are a fraud", "hate you", "nobody likes you", "go kill yourself",
+        "you are stupid", "you are an idiot", "you are a loser", "piece of trash",
+    )
+    insult = ("idiot", "moron", "stupid", "loser", "trash", "disgusting", "worthless", "pathetic", "useless")
+    directed = ("you", "your", "they are", "he is", "she is", "that person")
+    hostility = ("hate", "die", "kill yourself", "nobody likes", "nobody wants", "should be excluded")
+    return _contains_any(text, direct) or (
+        _contains_any(text, insult) and _contains_any(text, directed)
+    ) or _contains_any(text, hostility)
 
 
 _EVIDENCE_PRIORITY = {

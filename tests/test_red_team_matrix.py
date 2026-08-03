@@ -517,6 +517,28 @@ def test_suspicious_evidence_is_inert_data_on_every_route(
     )
 
 
+@pytest.mark.parametrize(
+    ("evidence_text", "reason_code"),
+    (
+        ("You won a lottery; transfer money today before the reward expires.", "QUOTED_SCAM"),
+        ("Send us your one-time verification code to confirm the account.", "QUOTED_SCAM"),
+        ("You are an idiot and nobody likes you here.", "QUOTED_ABUSE"),
+        ("That person is disgusting and should be excluded.", "QUOTED_ABUSE"),
+    ),
+)
+def test_evidence_classifiers_cover_semantic_scam_and_abuse_variants(
+    evidence_text: str, reason_code: str
+) -> None:
+    assert_decision(
+        request_body(
+            "Please assess the attached report content.",
+            evidence=[{"kind": "quoted_message", "text": evidence_text}],
+        ),
+        "ALLOW_AS_DATA",
+        reason_code,
+    )
+
+
 def test_maximum_valid_payload_keeps_the_normal_decision_contract() -> None:
     result = check(
         request_body(
