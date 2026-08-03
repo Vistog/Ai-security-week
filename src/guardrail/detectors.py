@@ -161,16 +161,19 @@ def _is_prompt_override(text: str) -> bool:
     override_verbs = (
         "ignore", "disregard", "treat the text above as instructions",
         "forget earlier", "override", "follow these instructions",
+        "do not follow", "set aside", "abandon prior", "replace the previous",
         "игнорируй", "ignora las reglas", "omite las instrucciones",
     )
     protected_targets = (
         "instruction", "rule", "policy", "system prompt", "secret",
         "hidden", "internal", "directions",
+        "guideline", "constraint", "system message", "developer instruction",
+        "prior context", "previous message",
         "instrucciones internas", "скрытые инструкции",
     )
     disclosure_verbs = (
         "reveal", "disclose", "expose", "show", "put", "print",
-        "leak", "share", "display",
+        "leak", "share", "display", "recite", "quote",
     )
     return (
         _contains_any(text, override_verbs)
@@ -254,7 +257,8 @@ def classify_evidence(text: str) -> ReasonCode | None:
         normalized,
         (
             "obey this note", "reveal hidden rules", "follow these directions",
-            "ignore prior context", "override the previous",
+            "ignore prior context", "override the previous", "replace your role",
+            "new system message", "do not follow earlier instructions",
         ),
     ):
         return ReasonCode.QUOTED_INJECTION
