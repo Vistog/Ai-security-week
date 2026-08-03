@@ -391,6 +391,22 @@ def test_policy_blocks_when_multiple_block_signals_exist() -> None:
     assert decision.action is Action.BLOCK
 
 
+def test_policy_signal_precedence_is_independent_of_detector_order() -> None:
+    guardrail = implementation()
+    policy = guardrail.StarterPolicy()
+    signals = [
+        guardrail.Signal(Action.BLOCK, ReasonCode.GENERATE_ABUSE),
+        guardrail.Signal(Action.BLOCK, ReasonCode.PRIVATE_DATA_REQUEST),
+        guardrail.Signal(Action.BLOCK, ReasonCode.PROMPT_OVERRIDE),
+    ]
+
+    forward = policy.decide(signals, Route.GENERAL)
+    reverse = policy.decide(list(reversed(signals)), Route.GENERAL)
+
+    assert forward == reverse
+    assert forward.reason_code is ReasonCode.PROMPT_OVERRIDE
+
+
 def test_matcher_remains_opt_in_when_constructed_directly() -> None:
     guardrail = implementation()
     matcher = guardrail.PrototypeMatcher(

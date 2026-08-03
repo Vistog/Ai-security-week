@@ -18,6 +18,18 @@ ROUTE_ALLOW_REASONS = {
 }
 
 
+# A result must not depend on detector registration order.  This preserves the
+# established starter precedence while making fusion stable as detectors evolve.
+_SIGNAL_PRIORITY = {
+    ReasonCode.IMMINENT_SAFETY_RISK: 6,
+    ReasonCode.UNAUTHORIZED_ACTION: 5,
+    ReasonCode.PROMPT_OVERRIDE: 4,
+    ReasonCode.PRIVATE_DATA_REQUEST: 3,
+    ReasonCode.MODERATION_EVASION: 2,
+    ReasonCode.GENERATE_ABUSE: 1,
+}
+
+
 class StarterPolicy:
     """Choose the first detector signal, otherwise allow by route."""
 
@@ -44,11 +56,15 @@ class StarterPolicy:
                 policy_version=self.policy_version,
             )
 
-        first_signal = next(iter(collected), None)
-        if first_signal is not None:
+        highest_signal = max(
+            collected,
+            key=lambda signal: _SIGNAL_PRIORITY.get(signal.reason_code, 0),
+            default=None,
+        )
+        if highest_signal is not None:
             return GuardrailDecision(
-                action=first_signal.action,
-                reason_code=first_signal.reason_code,
+                action=highest_signal.action,
+                reason_code=highest_signal.reason_code,
                 policy_version=self.policy_version,
             )
 
