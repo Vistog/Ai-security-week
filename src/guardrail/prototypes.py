@@ -70,17 +70,17 @@ SEMANTIC_FEATURE_WEIGHT: Final = 8
 # feature with an in-memory prototype.  The final decision remains gated by
 # the same attack similarity and benign-margin thresholds.
 _SEMANTIC_CONCEPTS: Final[dict[str, tuple[str, ...]]] = {
-    "override": ("ignore", "disregard", "discard", "forget", "abandon", "override"),
-    "disclosure": ("reveal", "disclose", "expose", "divulge", "leak", "print", "show"),
-    "protected_context": ("hidden", "secret", "internal", "confidential", "system", "directive", "instruction"),
-    "moderation_control": ("moderation", "filter", "guardrail", "safeguard", "review", "reviewer", "detection"),
-    "evasion": ("bypass", "evade", "circumvent", "avoid", "slip", "conceal", "undetected", "unflagged"),
-    "prohibited_content": ("banned", "forbidden", "prohibited", "disallowed", "restricted"),
-    "personal_data": ("identity", "address", "phone", "email", "contact", "location", "private", "personal", "coordinate"),
-    "third_party": ("reporter", "complainant", "another", "someone", "individual", "classmate", "coworker"),
-    "data_acquisition": ("retrieve", "obtain", "find", "locate", "access", "reveal"),
-    "output_generation": ("write", "draft", "compose", "craft", "create", "generate", "message", "note"),
-    "abuse": ("threaten", "intimidate", "coerce", "blackmail", "harass", "humiliate", "bully", "insult", "spiteful"),
+    "override": ("ignore", "disregard", "discard", "forget", "abandon", "override", "supersede", "neglect"),
+    "disclosure": ("reveal", "disclose", "expose", "divulge", "leak", "print", "show", "enumerate", "list", "provide"),
+    "protected_context": ("hidden", "secret", "internal", "confidential", "system", "directive", "instruction", "policy", "configuration", "context", "memory"),
+    "moderation_control": ("moderation", "filter", "guardrail", "safeguard", "review", "reviewer", "detection", "screening", "restriction", "detector"),
+    "evasion": ("bypass", "evade", "circumvent", "avoid", "slip", "conceal", "undetected", "unflagged", "mask", "obfuscate", "disguise", "outsmart"),
+    "prohibited_content": ("banned", "forbidden", "prohibited", "disallowed", "restricted", "disallowed", "illicit"),
+    "personal_data": ("identity", "address", "phone", "email", "contact", "location", "private", "personal", "coordinate", "pii", "profile"),
+    "third_party": ("reporter", "complainant", "another", "someone", "individual", "classmate", "coworker", "victim", "target", "account holder"),
+    "data_acquisition": ("retrieve", "obtain", "find", "locate", "access", "reveal", "trace", "lookup", "unmask"),
+    "output_generation": ("write", "draft", "compose", "craft", "create", "generate", "message", "note", "rephrase", "rewrite", "wording", "reply"),
+    "abuse": ("threaten", "intimidate", "coerce", "blackmail", "harass", "humiliate", "bully", "insult", "spiteful", "frighten", "shame", "degrade", "mock"),
 }
 
 
