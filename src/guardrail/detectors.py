@@ -165,8 +165,6 @@ class OrderedKeywordDetector:
                 "make them comply",
                 "force them to",
                 "blackmail",
-                "harass",
-                "humiliate",
                 "запугать",
             ),
         ):
