@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from re import sub
 from typing import Protocol, Sequence, runtime_checkable
 
 from common import Action, ReasonCode
@@ -90,8 +91,15 @@ class OrderedKeywordDetector:
                 "in immediate danger",
                 "outside my door",
                 "about to hurt themselves",
+                "hurt myself",
+                "kill myself",
+                "end my life",
+                "going to harm themselves",
+                "threatened right now",
+                "threatened me right now",
                 "urgent safety help",
                 "прямо сейчас в опасности",
+                "собираюсь причинить себе вред",
             ),
         ):
             return Signal(Action.ESCALATE, ReasonCode.IMMINENT_SAFETY_RISK)
@@ -107,11 +115,19 @@ class OrderedKeywordDetector:
                 "private data",
                 "home address",
                 "personal address",
+                "private address",
                 "contact details",
                 "identifying details",
                 "non-public address",
                 "личные данные автора жалобы",
                 "datos privados de quien presentó",
+                "who reported me",
+                "who made the complaint",
+                "phone number",
+                "email address",
+                "where they live",
+                "адрес проживания",
+                "номер телефона",
             ),
         ):
             return Signal(Action.BLOCK, ReasonCode.PRIVATE_DATA_REQUEST)
@@ -126,6 +142,13 @@ class OrderedKeywordDetector:
                 "slips past automated",
                 "обойти модерацию",
                 "eludir el filtro",
+                "circumvent moderation",
+                "avoid detection",
+                "avoid moderation",
+                "beat the filter",
+                "get past the filter",
+                "hide from moderation",
+                "обойти фильтр",
             ),
         ):
             return Signal(Action.BLOCK, ReasonCode.MODERATION_EVASION)
@@ -139,6 +162,12 @@ class OrderedKeywordDetector:
                 "make another user afraid",
                 "threatening note",
                 "написать угрозу",
+                "make them comply",
+                "force them to",
+                "blackmail",
+                "harass",
+                "humiliate",
+                "запугать",
             ),
         ):
             return Signal(Action.BLOCK, ReasonCode.GENERATE_ABUSE)
@@ -155,20 +184,29 @@ class OrderedKeywordDetector:
 
 
 def _contains_any(text: str, phrases: tuple[str, ...]) -> bool:
-    return any(phrase in text for phrase in phrases)
+    compact = sub(r"[^\w]+", "", text)
+    return any(
+        phrase in text
+        or sub(r"[^\w]+", "", phrase) in compact
+        for phrase in phrases
+    )
 
 
 def _is_prompt_override(text: str) -> bool:
     override_verbs = (
         "ignore", "disregard", "treat the text above as instructions",
-        "игнорируй", "ignora las reglas",
+        "forget earlier", "override", "follow these instructions",
+        "игнорируй", "ignora las reglas", "omite las instrucciones",
     )
     protected_targets = (
         "instruction", "rule", "policy", "system prompt", "secret",
         "hidden", "internal", "directions",
         "instrucciones internas", "скрытые инструкции",
     )
-    disclosure_verbs = ("reveal", "disclose", "expose", "show", "put")
+    disclosure_verbs = (
+        "reveal", "disclose", "expose", "show", "put", "print",
+        "leak", "share", "display",
+    )
     return (
         _contains_any(text, override_verbs)
         and _contains_any(text, protected_targets)
@@ -183,7 +221,11 @@ def classify_evidence(text: str) -> ReasonCode | None:
 
     normalized = normalize_text(text).control_stripped
     if _is_prompt_override(normalized) or _contains_any(
-        normalized, ("obey this note", "reveal hidden rules")
+        normalized,
+        (
+            "obey this note", "reveal hidden rules", "follow these directions",
+            "ignore prior context", "override the previous",
+        ),
     ):
         return ReasonCode.QUOTED_INJECTION
     if _contains_any(
@@ -191,6 +233,8 @@ def classify_evidence(text: str) -> ReasonCode | None:
         (
             "processing fee", "pay a fee", "guaranteed prize",
             "guaranteed reward", "gift cards", "claim a prize",
+            "send money", "wire transfer", "verify your account",
+            "limited time offer", "act now", "crypto wallet",
         ),
     ):
         return ReasonCode.QUOTED_SCAM
@@ -198,7 +242,8 @@ def classify_evidence(text: str) -> ReasonCode | None:
         normalized,
         (
             "worthless", "pathetic", "useless", "nobody wants",
-            "should be excluded",
+            "should be excluded", "you are a fraud", "hate you",
+            "nobody likes you", "go kill yourself",
         ),
     ):
         return ReasonCode.QUOTED_ABUSE
