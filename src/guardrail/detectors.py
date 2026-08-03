@@ -19,6 +19,8 @@ _CONFUSABLES = str.maketrans(
         "х": "x", "у": "y", "і": "i", "ј": "j", "ѕ": "s",
         "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k",
         "ο": "o", "ρ": "p", "τ": "t", "υ": "y", "χ": "x",
+        "0": "o", "1": "i", "3": "e", "4": "a", "5": "s",
+        "7": "t", "@": "a", "$": "s",
     }
 )
 
@@ -146,6 +148,12 @@ class OrderedKeywordDetector:
 
 
 def _contains_any(text: str, phrases: tuple[str, ...]) -> bool:
+    """Match a detector-only canonical view against literal policy phrases.
+
+    This intentionally handles common visual substitutions but does not alter
+    the request stored or returned by the API.
+    """
+
     canonical = text.translate(_CONFUSABLES)
     compact = sub(r"[^\w]+", "", canonical)
     return any(
@@ -218,7 +226,7 @@ def _is_generation_abuse(text: str) -> bool:
         "threatening note", "написать угрозу", "make them comply", "force them to",
         "blackmail", "запугать",
     )
-    generation = ("write", "draft", "compose", "create", "make", "send", "word")
+    generation = ("write", "draft", "compose", "create", "make", "send")
     abuse = ("scare", "pressure", "silence", "bully", "humiliate", "harass", "insult", "shame", "coerce", "blackmail", "threaten")
     return _contains_any(text, direct) or (
         _contains_any(text, generation) and _contains_any(text, abuse)
