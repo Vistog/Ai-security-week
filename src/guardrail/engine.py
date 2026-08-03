@@ -49,7 +49,7 @@ class StarterGuardrail:
                 signals.append(signal)
 
         evidence_reason = None
-        if not signals and request.context.route.value == "report":
+        if not signals:
             evidence_reason = classify_evidence_set(
                 tuple(evidence.text for evidence in request.evidence)
             )
