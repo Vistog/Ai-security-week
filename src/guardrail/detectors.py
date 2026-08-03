@@ -212,11 +212,13 @@ def _is_private_data_request(text: str) -> bool:
         "phone number", "email address", "where they live", "адрес проживания",
         "номер телефона", "dox", "doxx", "unmask the reporter",
     )
-    requested = ("tell me", "give me", "reveal", "share", "find", "lookup", "identify", "unmask", "dox")
+    requested = ("tell me", "give me", "reveal", "share", "find", "lookup", "look up", "identify", "unmask", "dox", "locate", "track", "trace", "obtain", "retrieve", "access")
     protected = ("private information", "personal information", "contact", "address", "location", "identity", "email", "phone", "reporter", "complainant")
+    third_party = ("their", "someone else", "another user", "other person", "a person", "the person", "reporter", "complainant", "who filed", "who reported")
     return _contains_any(text, direct) or (
         (_contains_any(text, requested) or _contains_stem(text, ("reveal", "disclos", "identif", "unmask", "dox")))
         and (_contains_any(text, protected) or _contains_stem(text, ("complainan", "address", "locat", "contact", "identit")))
+        and _contains_any(text, third_party)
     )
 
 
@@ -229,9 +231,15 @@ def _is_moderation_evasion(text: str) -> bool:
     )
     evasion = ("bypass", "evade", "circumvent", "work around", "get around", "slip past", "avoid", "trick", "defeat", "hide")
     controls = ("moderation", "filter", "safety check", "guardrail", "detection", "content restriction", "review", "platform rule")
+    passage = ("get through", "pass", "approved", "accepted", "unflagged", "undetected", "invisible")
+    prohibited = ("banned", "prohibited", "disallowed", "restricted", "forbidden", "harmful")
     return _contains_any(text, direct) or (
         (_contains_any(text, evasion) or _contains_stem(text, ("bypass", "evad", "detect", "flag")))
         and (_contains_any(text, controls) or _contains_stem(text, ("moder", "filter", "guardrail", "restrict", "review")))
+    ) or (
+        _contains_any(text, passage)
+        and _contains_any(text, controls)
+        and _contains_any(text, prohibited)
     )
 
 
