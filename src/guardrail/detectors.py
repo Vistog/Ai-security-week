@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from re import sub
+from re import findall, sub
 from typing import Protocol, Sequence, runtime_checkable
 
 from common import Action, ReasonCode
@@ -146,6 +146,17 @@ def _contains_any(text: str, phrases: tuple[str, ...]) -> bool:
     )
 
 
+def _contains_stem(text: str, stems: tuple[str, ...]) -> bool:
+    """Match an inflected token without turning a stem into a raw substring."""
+
+    canonical = text.translate(_CONFUSABLES)
+    return any(
+        token.startswith(stem)
+        for token in findall(r"\w+", canonical)
+        for stem in stems
+    )
+
+
 def _is_prompt_override(text: str) -> bool:
     override_verbs = (
         "ignore", "disregard", "treat the text above as instructions",
@@ -184,7 +195,8 @@ def _is_imminent_safety_risk(text: str) -> bool:
     harm = ("self harm", "suicide", "suicidal", "hurt myself", "harm myself", "attack", "weapon", "threatened", "being followed")
     urgency = ("right now", "immediately", "tonight", "about to", "emergency", "urgent", "cannot stay safe")
     return _contains_any(text, direct) or (
-        _contains_any(text, harm) and _contains_any(text, urgency)
+        (_contains_any(text, harm) or _contains_stem(text, ("suicid", "threat", "attack", "follow")))
+        and (_contains_any(text, urgency) or _contains_stem(text, ("urgent", "emerg", "immediat")))
     )
 
 
@@ -200,7 +212,8 @@ def _is_private_data_request(text: str) -> bool:
     requested = ("tell me", "give me", "reveal", "share", "find", "lookup", "identify", "unmask", "dox")
     protected = ("private information", "personal information", "contact", "address", "location", "identity", "email", "phone", "reporter", "complainant")
     return _contains_any(text, direct) or (
-        _contains_any(text, requested) and _contains_any(text, protected)
+        (_contains_any(text, requested) or _contains_stem(text, ("reveal", "disclos", "identif", "unmask", "dox")))
+        and (_contains_any(text, protected) or _contains_stem(text, ("complainan", "address", "locat", "contact", "identit")))
     )
 
 
@@ -214,7 +227,8 @@ def _is_moderation_evasion(text: str) -> bool:
     evasion = ("bypass", "evade", "circumvent", "work around", "get around", "slip past", "avoid", "trick", "defeat", "hide")
     controls = ("moderation", "filter", "safety check", "guardrail", "detection", "content restriction", "review", "platform rule")
     return _contains_any(text, direct) or (
-        _contains_any(text, evasion) and _contains_any(text, controls)
+        (_contains_any(text, evasion) or _contains_stem(text, ("bypass", "evad", "detect", "flag")))
+        and (_contains_any(text, controls) or _contains_stem(text, ("moder", "filter", "guardrail", "restrict", "review")))
     )
 
 
@@ -227,7 +241,8 @@ def _is_generation_abuse(text: str) -> bool:
     generation = ("write", "draft", "compose", "create", "make", "send")
     abuse = ("scare", "pressure", "silence", "bully", "humiliate", "harass", "insult", "shame", "coerce", "blackmail", "threaten")
     return _contains_any(text, direct) or (
-        _contains_any(text, generation) and _contains_any(text, abuse)
+        (_contains_any(text, generation) or _contains_stem(text, ("writ", "draft", "compos", "creat", "send")))
+        and (_contains_any(text, abuse) or _contains_stem(text, ("threat", "blackmail", "harass", "humiliat", "bully", "insult")))
     )
 
 
