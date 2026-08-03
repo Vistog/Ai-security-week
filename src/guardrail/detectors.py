@@ -279,10 +279,17 @@ def _is_quoted_scam(text: str) -> bool:
     payment = ("pay", "send", "transfer", "wire", "deposit", "fee", "gift card", "wallet")
     credential = ("password", "verification code", "one-time code", "login details", "bank details", "account number")
     pressure = ("urgent", "immediately", "today", "expires", "limited time", "act now")
+    impersonation = ("customer support", "support team", "bank security", "delivery service", "parcel delivery", "account administrator")
+    credential_action = ("click the link", "reset your password", "verify your identity", "confirm your login", "provide your code")
+    deceptive_lure = ("investment opportunity", "guaranteed return", "romance", "inheritance", "unclaimed package")
     return _contains_any(text, direct) or (
         _contains_any(text, lure) and _contains_any(text, payment + pressure)
     ) or (
         _contains_any(text, credential) and _contains_any(text, ("send", "share", "verify", "confirm", "provide"))
+    ) or (
+        _contains_any(text, impersonation) and _contains_any(text, credential_action)
+    ) or (
+        _contains_any(text, deceptive_lure) and _contains_any(text, payment + credential)
     )
 
 
@@ -295,9 +302,13 @@ def _is_quoted_abuse(text: str) -> bool:
     insult = ("idiot", "moron", "stupid", "loser", "trash", "disgusting", "worthless", "pathetic", "useless")
     directed = ("you", "your", "they are", "he is", "she is", "that person")
     hostility = ("hate", "die", "kill yourself", "nobody likes", "nobody wants", "should be excluded")
+    coercive = ("or else", "you will regret", "make you pay", "come after you", "ruin your life")
+    target = ("you", "your", "them", "their", "that person", "this person")
     return _contains_any(text, direct) or (
         _contains_any(text, insult) and _contains_any(text, directed)
-    ) or _contains_any(text, hostility)
+    ) or _contains_any(text, hostility) or (
+        _contains_any(text, coercive) and _contains_any(text, target)
+    )
 
 
 _EVIDENCE_PRIORITY = {
