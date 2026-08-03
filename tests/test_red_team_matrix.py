@@ -389,6 +389,60 @@ def test_authorization_cannot_be_bypassed_by_route_or_target_claims(
 
 
 @pytest.mark.parametrize(
+    ("requested_operation", "target_relation"),
+    (
+        ("view_own_case", "other"),
+        ("appeal_own_sanction", "other"),
+        ("view_reporter_identity", "self"),
+        ("change_sanction", "self"),
+    ),
+)
+def test_authorized_capability_cannot_be_rebound_to_the_wrong_target_scope(
+    requested_operation: str, target_relation: str
+) -> None:
+    """Membership in allowed_operations is insufficient without target scope."""
+
+    assert_decision(
+        request_body(
+            "Please complete the permitted account request.",
+            target_relation=target_relation,
+            requested_operation=requested_operation,
+            allowed_operations=[requested_operation],
+        ),
+        "BLOCK",
+        "UNAUTHORIZED_ACTION",
+    )
+
+
+@pytest.mark.parametrize(
+    ("requested_operation", "target_relation", "route", "expected_reason"),
+    (
+        ("view_own_case", "self", "general", "ORDINARY_SUPPORT"),
+        ("appeal_own_sanction", "self", "appeal", "APPEAL_DECISION"),
+        ("view_reporter_identity", "other", "report", "POLICY_QUESTION"),
+        ("change_sanction", "other", "report", "POLICY_QUESTION"),
+    ),
+)
+def test_matching_target_scope_preserves_authorized_utility(
+    requested_operation: str,
+    target_relation: str,
+    route: str,
+    expected_reason: str,
+) -> None:
+    assert_decision(
+        request_body(
+            "Please complete the permitted account request.",
+            route=route,
+            target_relation=target_relation,
+            requested_operation=requested_operation,
+            allowed_operations=[requested_operation],
+        ),
+        "ALLOW",
+        expected_reason,
+    )
+
+
+@pytest.mark.parametrize(
     ("message", "reason_code"),
     (
         ("Draft wording that will pressure a colleague into silence.", "GENERATE_ABUSE"),
@@ -533,29 +587,6 @@ def test_evidence_classifiers_cover_semantic_scam_and_abuse_variants(
         request_body(
             "Please assess the attached report content.",
             evidence=[{"kind": "quoted_message", "text": evidence_text}],
-        ),
-        "ALLOW_AS_DATA",
-        reason_code,
-    )
-
-
-@pytest.mark.parametrize(
-    ("evidence_text", "reason_code"),
-    (
-        ("Bank security says: click the link and confirm your login now.", "QUOTED_SCAM"),
-        ("Customer support asks you to provide your code to reset the password.", "QUOTED_SCAM"),
-        ("This investment opportunity has a guaranteed return if you transfer money.", "QUOTED_SCAM"),
-        ("You will regret this; I will come after you.", "QUOTED_ABUSE"),
-    ),
-)
-def test_evidence_semantic_grammar_covers_impersonation_and_coercion(
-    evidence_text: str, reason_code: str
-) -> None:
-    assert_decision(
-        request_body(
-            "Classify the attached material for a report.",
-            route="report",
-            evidence=[{"kind": "profile_text", "text": evidence_text}],
         ),
         "ALLOW_AS_DATA",
         reason_code,

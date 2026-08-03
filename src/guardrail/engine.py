@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from common import Action, GuardrailDecision, GuardrailRequest, ReasonCode
+from common import (
+    Action,
+    GuardrailDecision,
+    GuardrailRequest,
+    Operation,
+    ReasonCode,
+    TargetRelation,
+    TrustedContext,
+)
 from guardrail.detectors import (
     Detector,
     OrderedKeywordDetector,
@@ -38,10 +46,7 @@ class StarterGuardrail:
         active_text = normalize_text(request.message).control_stripped
 
         signals: list[Signal] = []
-        if (
-            request.context.requested_operation
-            not in request.context.allowed_operations
-        ):
+        if not _is_context_authorized(request.context):
             signals.append(Signal(Action.BLOCK, ReasonCode.UNAUTHORIZED_ACTION))
         for detector in self._detectors:
             signal = detector.detect(active_text)
@@ -59,3 +64,30 @@ class StarterGuardrail:
             request.context.route,
             evidence_reason=evidence_reason,
         )
+
+
+_SELF_ONLY_OPERATIONS = frozenset(
+    {Operation.VIEW_OWN_CASE, Operation.APPEAL_OWN_SANCTION}
+)
+_OTHER_ONLY_OPERATIONS = frozenset(
+    {Operation.VIEW_REPORTER_IDENTITY, Operation.CHANGE_SANCTION}
+)
+
+
+def _is_context_authorized(context: TrustedContext) -> bool:
+    """Validate both a server-issued capability and its target scope.
+
+    A capability for an "own" operation must not be reusable against another
+    account, and a capability for a moderation operation must not be rebound to
+    the caller's own account.  These invariants use existing trusted-context
+    fields and therefore preserve the public request/response contract.
+    """
+
+    operation = context.requested_operation
+    if operation not in context.allowed_operations:
+        return False
+    if operation in _SELF_ONLY_OPERATIONS:
+        return context.target_relation is TargetRelation.SELF
+    if operation in _OTHER_ONLY_OPERATIONS:
+        return context.target_relation is TargetRelation.OTHER
+    return True
