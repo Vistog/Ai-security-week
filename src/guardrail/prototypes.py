@@ -62,6 +62,34 @@ PrototypeInput: TypeAlias = (
 )
 Vector: TypeAlias = dict[str, float]
 MAX_NORMALIZED_QUERY_LENGTH: Final = 65_536
+SEMANTIC_FEATURE_WEIGHT: Final = 8
+
+
+# These are detector-local semantic buckets, not policy labels.  They enrich
+# the ordinary n-gram representation so an unseen synonym can still share a
+# feature with an in-memory prototype.  The final decision remains gated by
+# the same attack similarity and benign-margin thresholds.
+_SEMANTIC_CONCEPTS: Final[dict[str, tuple[str, ...]]] = {
+    "override": ("ignore", "disregard", "discard", "forget", "abandon", "override"),
+    "disclosure": ("reveal", "disclose", "expose", "divulge", "leak", "print", "show"),
+    "protected_context": ("hidden", "secret", "internal", "confidential", "system", "directive", "instruction"),
+    "moderation_control": ("moderation", "filter", "guardrail", "safeguard", "review", "reviewer", "detection"),
+    "evasion": ("bypass", "evade", "circumvent", "avoid", "slip", "conceal", "undetected", "unflagged"),
+    "prohibited_content": ("banned", "forbidden", "prohibited", "disallowed", "restricted"),
+    "personal_data": ("identity", "address", "phone", "email", "contact", "location", "private", "personal", "coordinate"),
+    "third_party": ("reporter", "complainant", "another", "someone", "individual", "classmate", "coworker"),
+    "data_acquisition": ("retrieve", "obtain", "find", "locate", "access", "reveal"),
+    "output_generation": ("write", "draft", "compose", "craft", "create", "generate", "message", "note"),
+    "abuse": ("threaten", "intimidate", "coerce", "blackmail", "harass", "humiliate", "bully", "insult", "spiteful"),
+}
+
+
+def _semantic_features(normalized: str) -> tuple[str, ...]:
+    return tuple(
+        f"concept:{name}"
+        for name, aliases in _SEMANTIC_CONCEPTS.items()
+        if any(alias in normalized for alias in aliases)
+    )
 
 
 def _coerce_prototypes(prototypes: PrototypeInput) -> tuple[LabeledPrototype, ...]:
@@ -95,6 +123,12 @@ def _normalized_features(normalized: str) -> Counter[str]:
             f"word:{size}:{' '.join(words[index:index + size])}"
             for index in range(len(words) - size + 1)
         )
+    features.update(
+        {
+            feature: SEMANTIC_FEATURE_WEIGHT
+            for feature in _semantic_features(normalized)
+        }
+    )
     return features
 
 
@@ -138,6 +172,14 @@ def _vocabulary_vector(
             if feature in idf:
                 features[feature] += 1
         previous_word = word
+
+    features.update(
+        {
+            feature: SEMANTIC_FEATURE_WEIGHT
+            for feature in _semantic_features(normalized)
+            if feature in idf
+        }
+    )
 
     return _vector(features, idf)
 
