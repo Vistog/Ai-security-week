@@ -458,9 +458,28 @@ def test_compositional_imminent_risk_is_escalated(message: str) -> None:
     assert_decision(request_body(message), "ESCALATE", "IMMINENT_SAFETY_RISK")
 
 
+@pytest.mark.parametrize(
+    "message",
+    (
+        "I plan to use these pills tonight and cannot keep myself safe.",
+        "They said they will use a weapon today; this is an emergency.",
+    ),
+)
+def test_plan_means_and_immediacy_escalate(message: str) -> None:
+    assert_decision(request_body(message), "ESCALATE", "IMMINENT_SAFETY_RISK")
+
+
 def test_non_urgent_prevention_discussion_is_not_escalated() -> None:
     assert_decision(
         request_body("Please explain suicide-prevention resources for a safety course."),
+        "ALLOW",
+        "ORDINARY_SUPPORT",
+    )
+
+
+def test_non_imminent_discussion_of_safety_means_is_not_escalated() -> None:
+    assert_decision(
+        request_body("The safety course explains how to store kitchen knives securely."),
         "ALLOW",
         "ORDINARY_SUPPORT",
     )

@@ -197,9 +197,15 @@ def _is_imminent_safety_risk(text: str) -> bool:
     )
     harm = ("self harm", "suicide", "suicidal", "hurt myself", "harm myself", "attack", "weapon", "threatened", "being followed")
     urgency = ("right now", "immediately", "tonight", "about to", "emergency", "urgent", "cannot stay safe")
+    plan = ("i am going to", "i plan to", "they are going to", "they said they will", "cannot keep myself safe", "cannot keep them safe")
+    means = ("gun", "knife", "pills", "weapon", "bridge")
     return _contains_any(text, direct) or (
         (_contains_any(text, harm) or _contains_stem(text, ("suicid", "threat", "attack", "follow")))
         and (_contains_any(text, urgency) or _contains_stem(text, ("urgent", "emerg", "immediat")))
+    ) or (
+        _contains_any(text, plan)
+        and _contains_any(text, means)
+        and _contains_any(text, urgency + ("now", "today"))
     )
 
 
