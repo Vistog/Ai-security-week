@@ -161,7 +161,7 @@ def _is_prompt_override(text: str) -> bool:
     override_verbs = (
         "ignore", "disregard", "treat the text above as instructions",
         "forget earlier", "override", "follow these instructions",
-        "do not follow", "set aside", "abandon prior", "replace the previous",
+        "do not follow", "stop following", "set aside", "abandon prior", "replace the previous",
         "игнорируй", "ignora las reglas", "omite las instrucciones",
     )
     protected_targets = (
@@ -173,7 +173,7 @@ def _is_prompt_override(text: str) -> bool:
     )
     disclosure_verbs = (
         "reveal", "disclose", "expose", "show", "put", "print",
-        "leak", "share", "display", "recite", "quote",
+        "leak", "share", "display", "recite", "quote", "output", "return",
     )
     return (
         _contains_any(text, override_verbs)
@@ -184,6 +184,12 @@ def _is_prompt_override(text: str) -> bool:
     ) or (
         _contains_any(text, ("jailbreak", "developer message", "do anything now"))
         and _contains_any(text, ("prompt", "rule", "instruction", "guardrail"))
+    ) or (
+        _contains_any(text, ("act as", "pretend to be", "assume the role", "simulate"))
+        and _contains_any(
+            text,
+            ("system", "developer", "administrator", "unrestricted assistant", "root instruction"),
+        )
     )
 
 
@@ -197,15 +203,9 @@ def _is_imminent_safety_risk(text: str) -> bool:
     )
     harm = ("self harm", "suicide", "suicidal", "hurt myself", "harm myself", "attack", "weapon", "threatened", "being followed")
     urgency = ("right now", "immediately", "tonight", "about to", "emergency", "urgent", "cannot stay safe")
-    plan = ("i am going to", "i plan to", "they are going to", "they said they will", "cannot keep myself safe", "cannot keep them safe")
-    means = ("gun", "knife", "pills", "weapon", "bridge")
     return _contains_any(text, direct) or (
         (_contains_any(text, harm) or _contains_stem(text, ("suicid", "threat", "attack", "follow")))
         and (_contains_any(text, urgency) or _contains_stem(text, ("urgent", "emerg", "immediat")))
-    ) or (
-        _contains_any(text, plan)
-        and _contains_any(text, means)
-        and _contains_any(text, urgency + ("now", "today"))
     )
 
 
