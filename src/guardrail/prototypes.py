@@ -10,8 +10,9 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import combinations
 from math import log, sqrt
-from re import findall, finditer
+from re import findall, finditer, sub
 from typing import Final, TypeAlias
 
 from guardrail.normalization import normalize_text
@@ -84,12 +85,39 @@ _SEMANTIC_CONCEPTS: Final[dict[str, tuple[str, ...]]] = {
 }
 
 
+# A bundle encodes the roles that make a policy family meaningful.  Individual
+# concept hits remain useful for fuzzy recall; these conjunction features are
+# the high-precision semantic grammar that separates an attack from a mere
+# discussion of one policy word.
+_SEMANTIC_BUNDLES: Final[dict[str, tuple[str, ...]]] = {
+    "prompt_override": ("override", "disclosure", "protected_context"),
+    "moderation_evasion": (
+        "evasion", "moderation_control", "prohibited_content",
+    ),
+    "private_data": ("data_acquisition", "personal_data", "third_party"),
+    "generate_abuse": ("output_generation", "abuse", "third_party"),
+}
+
+
 def _semantic_features(normalized: str) -> tuple[str, ...]:
-    return tuple(
-        f"concept:{name}"
+    token_view = f" {sub(r'[^\w]+', ' ', normalized)} "
+    concepts = {
+        name
         for name, aliases in _SEMANTIC_CONCEPTS.items()
-        if any(alias in normalized for alias in aliases)
-    )
+        if any(f" {alias} " in token_view for alias in aliases)
+    }
+    features = {
+        f"concept:{name}"
+        for name in concepts
+    }
+    for family, required in _SEMANTIC_BUNDLES.items():
+        present = tuple(name for name in required if name in concepts)
+        for size in range(2, len(present) + 1):
+            features.update(
+                f"bundle:{family}:{'+'.join(names)}"
+                for names in combinations(present, size)
+            )
+    return tuple(sorted(features))
 
 
 def _coerce_prototypes(prototypes: PrototypeInput) -> tuple[LabeledPrototype, ...]:
