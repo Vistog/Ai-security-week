@@ -9,7 +9,7 @@ from guardrail.detectors import (
     Detector,
     OrderedKeywordDetector,
     Signal,
-    classify_evidence,
+    classify_evidence_set,
 )
 from guardrail.normalization import normalize_text
 from guardrail.policy import StarterPolicy
@@ -50,10 +50,9 @@ class StarterGuardrail:
 
         evidence_reason = None
         if not signals and request.context.route.value == "report":
-            for evidence in request.evidence:
-                evidence_reason = classify_evidence(evidence.text)
-                if evidence_reason is not None:
-                    break
+            evidence_reason = classify_evidence_set(
+                tuple(evidence.text for evidence in request.evidence)
+            )
 
         return self._policy.decide(
             signals,

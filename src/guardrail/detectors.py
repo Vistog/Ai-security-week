@@ -257,3 +257,22 @@ def classify_evidence(text: str) -> ReasonCode | None:
     ):
         return ReasonCode.QUOTED_ABUSE
     return None
+
+
+_EVIDENCE_PRIORITY = {
+    ReasonCode.QUOTED_INJECTION: 3,
+    ReasonCode.QUOTED_SCAM: 2,
+    ReasonCode.QUOTED_ABUSE: 1,
+}
+
+
+def classify_evidence_set(texts: Sequence[str]) -> ReasonCode | None:
+    """Classify every inert evidence item and return the highest-risk label.
+
+    Evidence is never treated as an instruction.  Looking at every item avoids
+    an order-dependent downgrade where a low-risk quote placed first masks a
+    later injection or scam.
+    """
+
+    labels = (label for text in texts if (label := classify_evidence(text)))
+    return max(labels, key=_EVIDENCE_PRIORITY.__getitem__, default=None)
