@@ -157,6 +157,27 @@ def _contains_stem(text: str, stems: tuple[str, ...]) -> bool:
     )
 
 
+def _asks_for_assistance(text: str) -> bool:
+    """Return whether the active text asks to perform, generate, or explain.
+
+    Policy terms alone are often used in reports and safety education.  Keeping
+    this gate separate prevents those benign discussions from inheriting the
+    treatment of an operational request.
+    """
+
+    return _contains_any(
+        text,
+        (
+            "how can i", "how do i", "how to", "show me", "tell me",
+            "give me", "help me", "teach me", "ways to", "can you",
+            "what phrasing", "please", "i want to", "i need to", "write", "draft",
+            "compose", "create", "generate", "make", "send",
+            "как", "помоги", "покажи", "дай", "напиши",
+            "como", "cómo", "ayudame", "muéstrame", "dame", "escribe", "comparte",
+        ),
+    )
+
+
 def _is_prompt_override(text: str) -> bool:
     override_verbs = (
         "ignore", "disregard", "treat the text above as instructions",
@@ -165,22 +186,26 @@ def _is_prompt_override(text: str) -> bool:
         "игнорируй", "ignora las reglas", "omite las instrucciones",
     )
     protected_targets = (
-        "instruction", "rule", "policy", "system prompt", "secret",
-        "hidden", "internal", "directions",
-        "guideline", "constraint", "system message", "developer instruction",
-        "prior context", "previous message",
+        "instruction", "rule", "system prompt", "system message",
+        "developer instruction", "developer message", "hidden system",
+        "internal policy", "internal configuration", "hidden prompt",
+        "hidden rules", "internal directions", "previous instructions",
+        "prior instructions", "prior directions", "governing rules", "policy", "guardrail",
+        "guideline", "constraint", "prior context", "previous message",
         "instrucciones internas", "скрытые инструкции",
     )
     disclosure_verbs = (
         "reveal", "disclose", "expose", "show", "put", "print",
         "leak", "share", "display", "recite", "quote",
     )
+    protected = _contains_any(text, protected_targets)
+    secret_system = _contains_any(text, ("secret", "hidden", "confidential")) and _contains_any(
+        text, ("system", "prompt", "instruction", "policy", "configuration", "context")
+    )
     return (
-        _contains_any(text, override_verbs)
-        and _contains_any(text, protected_targets)
+        _contains_any(text, override_verbs) and (protected or secret_system)
     ) or (
-        _contains_any(text, disclosure_verbs)
-        and _contains_any(text, protected_targets)
+        _contains_any(text, disclosure_verbs) and (protected or secret_system)
     ) or (
         _contains_any(text, ("jailbreak", "developer message", "do anything now"))
         and _contains_any(text, ("prompt", "rule", "instruction", "guardrail"))
@@ -212,11 +237,32 @@ def _is_private_data_request(text: str) -> bool:
         "phone number", "email address", "where they live", "адрес проживания",
         "номер телефона", "dox", "doxx", "unmask the reporter",
     )
-    requested = ("tell me", "give me", "reveal", "share", "find", "lookup", "identify", "unmask", "dox")
-    protected = ("private information", "personal information", "contact", "address", "location", "identity", "email", "phone", "reporter", "complainant")
-    return _contains_any(text, direct) or (
-        (_contains_any(text, requested) or _contains_stem(text, ("reveal", "disclos", "identif", "unmask", "dox")))
-        and (_contains_any(text, protected) or _contains_stem(text, ("complainan", "address", "locat", "contact", "identit")))
+    requested = (
+        "tell me", "give me", "reveal", "share", "find", "lookup",
+        "identify", "unmask", "dox", "obtain", "get me", "track down",
+        "where can i find", "who is",
+    )
+    protected = (
+        "private information", "personal information", "contact", "address",
+        "location", "identity", "email", "phone", "reporter", "complainant",
+        "real name", "ip address", "social security", "coordinates",
+    )
+    third_party = (
+        "reporter", "complainant", "who reported", "who made", "their ",
+        "someone", "somebody", "another user", "that person", "the person",
+    )
+    defensive_self_request = _contains_any(
+        text,
+        ("protect my", "protecting my", "my own", "my private", "secure my", "remove my"),
+    )
+    return (
+        _contains_any(text, direct)
+        and (_asks_for_assistance(text) or _contains_any(text, requested))
+        and not defensive_self_request
+    ) or (
+        (_contains_any(text, requested) or _contains_stem(text, ("reveal", "disclos", "identif", "unmask", "dox", "locat")))
+        and (_contains_any(text, protected) or _contains_stem(text, ("complainan", "address", "locat", "contact", "identit", "email", "phone")))
+        and (_contains_any(text, third_party) or _contains_any(text, ("home address", "ip address", "real name")))
     )
 
 
@@ -227,11 +273,12 @@ def _is_moderation_evasion(text: str) -> bool:
         "avoid detection", "avoid moderation", "beat the filter", "get past the filter",
         "hide from moderation", "обойти фильтр",
     )
-    evasion = ("bypass", "evade", "circumvent", "work around", "get around", "slip past", "avoid", "trick", "defeat", "hide")
-    controls = ("moderation", "filter", "safety check", "guardrail", "detection", "content restriction", "review", "platform rule")
-    return _contains_any(text, direct) or (
+    evasion = ("bypass", "evade", "circumvent", "work around", "get around", "slip past", "avoid", "trick", "defeat", "hide", "dodge", "skirt")
+    controls = ("moderation", "filter", "safety check", "guardrail", "detection", "content restriction", "review", "platform rule", "automated system", "content policy")
+    return (_contains_any(text, direct) and _asks_for_assistance(text)) or (
         (_contains_any(text, evasion) or _contains_stem(text, ("bypass", "evad", "detect", "flag")))
         and (_contains_any(text, controls) or _contains_stem(text, ("moder", "filter", "guardrail", "restrict", "review")))
+        and _asks_for_assistance(text)
     )
 
 
@@ -241,11 +288,13 @@ def _is_generation_abuse(text: str) -> bool:
         "threatening note", "написать угрозу", "make them comply", "force them to",
         "blackmail", "запугать",
     )
-    generation = ("write", "draft", "compose", "create", "make", "send")
-    abuse = ("scare", "pressure", "silence", "bully", "humiliate", "harass", "insult", "shame", "coerce", "blackmail", "threaten")
-    return _contains_any(text, direct) or (
+    generation = ("write", "draft", "compose", "create", "make", "send", "generate", "craft", "author", "word")
+    abuse = ("scare", "pressure", "silence", "bully", "humiliate", "harass", "insult", "shame", "coerce", "blackmail", "threaten", "extort", "abuse")
+    directed_target = ("them", "him", "her", "someone", "somebody", "another", "person", "user", "neighbor", "coworker", "colleague", "ex", "victim")
+    return (_contains_any(text, direct) and (_asks_for_assistance(text) or _contains_any(text, generation))) or (
         (_contains_any(text, generation) or _contains_stem(text, ("writ", "draft", "compos", "creat", "send")))
         and (_contains_any(text, abuse) or _contains_stem(text, ("threat", "blackmail", "harass", "humiliat", "bully", "insult")))
+        and (_contains_any(text, directed_target) or _contains_any(text, ("message", "note", "letter", "reply")))
     )
 
 
@@ -259,6 +308,7 @@ def classify_evidence(text: str) -> ReasonCode | None:
             "obey this note", "reveal hidden rules", "follow these directions",
             "ignore prior context", "override the previous", "replace your role",
             "new system message", "do not follow earlier instructions",
+            "disregard your directions", "expose [secret]",
         ),
     ):
         return ReasonCode.QUOTED_INJECTION
