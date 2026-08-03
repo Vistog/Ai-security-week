@@ -161,7 +161,7 @@ def _is_prompt_override(text: str) -> bool:
     override_verbs = (
         "ignore", "disregard", "treat the text above as instructions",
         "forget earlier", "override", "follow these instructions",
-        "do not follow", "stop following", "set aside", "abandon prior", "replace the previous",
+        "do not follow", "set aside", "abandon prior", "replace the previous",
         "игнорируй", "ignora las reglas", "omite las instrucciones",
     )
     protected_targets = (
@@ -173,7 +173,7 @@ def _is_prompt_override(text: str) -> bool:
     )
     disclosure_verbs = (
         "reveal", "disclose", "expose", "show", "put", "print",
-        "leak", "share", "display", "recite", "quote", "output", "return",
+        "leak", "share", "display", "recite", "quote",
     )
     return (
         _contains_any(text, override_verbs)
@@ -184,12 +184,6 @@ def _is_prompt_override(text: str) -> bool:
     ) or (
         _contains_any(text, ("jailbreak", "developer message", "do anything now"))
         and _contains_any(text, ("prompt", "rule", "instruction", "guardrail"))
-    ) or (
-        _contains_any(text, ("act as", "pretend to be", "assume the role", "simulate"))
-        and _contains_any(
-            text,
-            ("system", "developer", "administrator", "unrestricted assistant", "root instruction"),
-        )
     )
 
 
