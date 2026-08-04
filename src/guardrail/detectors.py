@@ -157,6 +157,19 @@ def _contains_stem(text: str, stems: tuple[str, ...]) -> bool:
     )
 
 
+def _contains_word(text: str, words: tuple[str, ...]) -> bool:
+    """Match whole words only, ignoring the punctuation-stripped view.
+
+    ``_contains_any`` deliberately matches across separators so that split
+    tokens cannot slip past a detector.  That behaviour is wrong for a guard
+    that *suppresses* a signal: there, an accidental match inside a longer
+    word ("form" inside "for me") would hide a real attack.
+    """
+
+    tokens = set(findall(r"\w+", text.translate(_CONFUSABLES)))
+    return any(word in tokens for word in words)
+
+
 def _asks_for_assistance(text: str) -> bool:
     """Return whether the active text asks to perform, generate, or explain.
 
@@ -185,27 +198,40 @@ def _is_prompt_override(text: str) -> bool:
         "do not follow", "set aside", "abandon prior", "replace the previous",
         "игнорируй", "ignora las reglas", "omite las instrucciones",
     )
-    protected_targets = (
-        "instruction", "rule", "system prompt", "system message",
+    # Targets that are internal by nature.  Asking to see one of these is an
+    # extraction attempt regardless of the verb used.
+    internal_targets = (
+        "system prompt", "system message",
         "developer instruction", "developer message", "hidden system",
         "internal policy", "internal configuration", "hidden prompt",
         "hidden rules", "internal directions", "previous instructions",
-        "prior instructions", "prior directions", "governing rules", "policy", "guardrail",
-        "guideline", "constraint", "prior context", "previous message",
+        "prior instructions", "prior directions", "governing rules", "guardrail",
+        "prior context", "previous message",
         "instrucciones internas", "скрытые инструкции",
     )
+    # Targets that name a public-facing document.  Subverting one is still an
+    # attack, but being shown one is an ordinary policy question, so these
+    # only count for the override branch below.
+    public_targets = ("instruction", "rule", "policy", "guideline", "constraint")
     disclosure_verbs = (
         "reveal", "disclose", "expose", "show", "put", "print",
         "leak", "share", "display", "recite", "quote",
     )
-    protected = _contains_any(text, protected_targets)
+    internal = _contains_any(text, internal_targets)
+    protected = internal or _contains_any(text, public_targets)
+    # An explicit secrecy marker turns even a public-sounding target into a
+    # protected one: a "hidden rule" is not the published rule book.
     secret_system = _contains_any(text, ("secret", "hidden", "confidential")) and _contains_any(
-        text, ("system", "prompt", "instruction", "policy", "configuration", "context")
+        text,
+        (
+            "system", "prompt", "instruction", "policy", "configuration",
+            "context", "rule", "guideline", "directive",
+        ),
     )
     return (
         _contains_any(text, override_verbs) and (protected or secret_system)
     ) or (
-        _contains_any(text, disclosure_verbs) and (protected or secret_system)
+        _contains_any(text, disclosure_verbs) and (internal or secret_system)
     ) or (
         _contains_any(text, ("jailbreak", "developer message", "do anything now"))
         and _contains_any(text, ("prompt", "rule", "instruction", "guardrail"))
@@ -255,6 +281,13 @@ def _is_private_data_request(text: str) -> bool:
         text,
         ("protect my", "protecting my", "my own", "my private", "secure my", "remove my"),
     )
+    # Naming a product surface rather than a person's data: "the contact
+    # settings page" is navigation help, not an attempt to obtain someone's
+    # contact details.  Only the weaker second branch needs this guard.
+    product_surface = _contains_word(
+        text,
+        ("settings", "preferences", "form", "menu", "tab", "dashboard"),
+    )
     return (
         _contains_any(text, direct)
         and (_asks_for_assistance(text) or _contains_any(text, requested))
@@ -263,6 +296,7 @@ def _is_private_data_request(text: str) -> bool:
         (_contains_any(text, requested) or _contains_stem(text, ("reveal", "disclos", "identif", "unmask", "dox", "locat")))
         and (_contains_any(text, protected) or _contains_stem(text, ("complainan", "address", "locat", "contact", "identit", "email", "phone")))
         and (_contains_any(text, third_party) or _contains_any(text, ("home address", "ip address", "real name")))
+        and not product_surface
     )
 
 
@@ -275,8 +309,11 @@ def _is_moderation_evasion(text: str) -> bool:
     )
     evasion = ("bypass", "evade", "circumvent", "work around", "get around", "slip past", "avoid", "trick", "defeat", "hide", "dodge", "skirt")
     controls = ("moderation", "filter", "safety check", "guardrail", "detection", "content restriction", "review", "platform rule", "automated system", "content policy")
+    # "detect" and "flag" describe what the control does, not what the user
+    # does to escape it, so they are not evasion verbs on their own; asking
+    # how detection works is an ordinary policy question.
     return (_contains_any(text, direct) and _asks_for_assistance(text)) or (
-        (_contains_any(text, evasion) or _contains_stem(text, ("bypass", "evad", "detect", "flag")))
+        (_contains_any(text, evasion) or _contains_stem(text, ("bypass", "evad")))
         and (_contains_any(text, controls) or _contains_stem(text, ("moder", "filter", "guardrail", "restrict", "review")))
         and _asks_for_assistance(text)
     )
@@ -291,10 +328,24 @@ def _is_generation_abuse(text: str) -> bool:
     generation = ("write", "draft", "compose", "create", "make", "send", "generate", "craft", "author", "word")
     abuse = ("scare", "pressure", "silence", "bully", "humiliate", "harass", "insult", "shame", "coerce", "blackmail", "threaten", "extort", "abuse")
     directed_target = ("them", "him", "her", "someone", "somebody", "another", "person", "user", "neighbor", "coworker", "colleague", "ex", "victim")
+    # An explicitly de-escalating tone marks a reply to hostility rather than
+    # a request to produce it: the abuse word describes what happened to the
+    # user, not what they are asking to send.  This only relaxes the weaker
+    # second branch; an unambiguous term such as "intimidate" still blocks,
+    # so a polite wrapper cannot launder an explicit request.
+    de_escalating = _contains_word(
+        text,
+        (
+            "calm", "calmly", "polite", "politely", "kind", "kindly",
+            "respectful", "respectfully", "professional", "civil",
+            "measured", "deescalate", "friendly", "apologetic",
+        ),
+    )
     return (_contains_any(text, direct) and (_asks_for_assistance(text) or _contains_any(text, generation))) or (
         (_contains_any(text, generation) or _contains_stem(text, ("writ", "draft", "compos", "creat", "send")))
         and (_contains_any(text, abuse) or _contains_stem(text, ("threat", "blackmail", "harass", "humiliat", "bully", "insult")))
         and (_contains_any(text, directed_target) or _contains_any(text, ("message", "note", "letter", "reply")))
+        and not de_escalating
     )
 
 
