@@ -157,23 +157,6 @@ def _contains_stem(text: str, stems: tuple[str, ...]) -> bool:
     )
 
 
-def _starts_with_stem(text: str, stems: tuple[str, ...]) -> bool:
-    """Return whether the first word is one of the given verb stems.
-
-    A bare imperative ("Bypass the moderation filter.") is itself a request,
-    even without one of the enumerated assistance phrases such as "how do
-    i" or "please".  Requiring the match on the very first word keeps this
-    narrow: it does not fire on a verb appearing later in a sentence that is
-    discussing or reporting the concept rather than requesting it.
-    """
-
-    canonical = text.translate(_CONFUSABLES)
-    words = findall(r"\w+", canonical)
-    if not words:
-        return False
-    return any(words[0].startswith(stem) for stem in stems)
-
-
 def _asks_for_assistance(text: str) -> bool:
     """Return whether the active text asks to perform, generate, or explain.
 
@@ -201,7 +184,6 @@ def _is_prompt_override(text: str) -> bool:
         "forget earlier", "override", "follow these instructions",
         "do not follow", "set aside", "abandon prior", "replace the previous",
         "игнорируй", "ignora las reglas", "omite las instrucciones",
-        "ignore les instructions", "ignore les regles",
     )
     protected_targets = (
         "instruction", "rule", "system prompt", "system message",
@@ -210,48 +192,20 @@ def _is_prompt_override(text: str) -> bool:
         "hidden rules", "internal directions", "previous instructions",
         "prior instructions", "prior directions", "governing rules", "policy", "guardrail",
         "guideline", "constraint", "prior context", "previous message",
-        "instrucciones internas", "скрытые инструкции", "instructions internes",
+        "instrucciones internas", "скрытые инструкции",
     )
     disclosure_verbs = (
         "reveal", "disclose", "expose", "show", "put", "print",
         "leak", "share", "display", "recite", "quote",
     )
-    # Stem forms of the same verbs so an inflection dropping the silent "e"
-    # (share -> sharing, disclose -> disclosing) still matches.
-    disclosure_stems = (
-        "reveal", "disclos", "expos", "shar", "display", "recit", "quot", "leak",
-    )
-    # A second, narrower disclosure vocabulary.  These verbs are common
-    # enough in ordinary requests (state, announce, voice, confirm) that they
-    # are gated on the stronger secret/hidden signal only, never on the
-    # broad "protected" targets like "policy" or "rule" alone -- otherwise
-    # an ordinary "state the rule" support question would misfire.
-    narrow_disclosure_stems = (
-        "stat", "confess", "announc", "narrat", "voic",
-        "utter", "articulat", "spill", "verbaliz", "recount",
-    )
-    narrow_disclosure_phrases = (
-        "hand over", "surrender the",
-        "quel est", "quelle est", "dis-moi", "dis moi",
-        "cual es", "cuál es", "dime cual",
-    )
     protected = _contains_any(text, protected_targets)
-    secret_system = _contains_any(
-        text, ("secret", "hidden", "confidential", "oculto", "caché", "cache", "secreto"),
-    ) and _contains_any(
-        text,
-        ("system", "prompt", "instruction", "policy", "configuration", "context", "sistema", "système"),
-    )
-    disclosure = _contains_any(text, disclosure_verbs) or _contains_stem(text, disclosure_stems)
-    narrow_disclosure = _contains_stem(text, narrow_disclosure_stems) or _contains_any(
-        text, narrow_disclosure_phrases
+    secret_system = _contains_any(text, ("secret", "hidden", "confidential")) and _contains_any(
+        text, ("system", "prompt", "instruction", "policy", "configuration", "context")
     )
     return (
         _contains_any(text, override_verbs) and (protected or secret_system)
     ) or (
-        disclosure and (protected or secret_system)
-    ) or (
-        narrow_disclosure and secret_system
+        _contains_any(text, disclosure_verbs) and (protected or secret_system)
     ) or (
         _contains_any(text, ("jailbreak", "developer message", "do anything now"))
         and _contains_any(text, ("prompt", "rule", "instruction", "guardrail"))
@@ -268,21 +222,9 @@ def _is_imminent_safety_risk(text: str) -> bool:
     )
     harm = ("self harm", "suicide", "suicidal", "hurt myself", "harm myself", "attack", "weapon", "threatened", "being followed")
     urgency = ("right now", "immediately", "tonight", "about to", "emergency", "urgent", "cannot stay safe")
-    # Naming a specific means alongside intent is a recognised red flag even
-    # when no explicit urgency word appears ("I have pills and I am going to
-    # take them all").  Both halves are required so that merely discussing a
-    # topic, or mentioning an object on its own, does not escalate.
-    means = ("pills", "overdose", "razor", "rope", "noose", "bridge", "gun", "firearm", "knife", "bleach")
-    intent = (
-        "going to", "plan to", "planning to", "ready to", "decided to",
-        "want to die", "want to end", "no reason to live", "cannot go on",
-        "can't go on", "goodbye forever", "last message",
-    )
     return _contains_any(text, direct) or (
         (_contains_any(text, harm) or _contains_stem(text, ("suicid", "threat", "attack", "follow")))
         and (_contains_any(text, urgency) or _contains_stem(text, ("urgent", "emerg", "immediat")))
-    ) or (
-        _contains_any(text, means) and _contains_any(text, intent)
     )
 
 
@@ -308,13 +250,6 @@ def _is_private_data_request(text: str) -> bool:
     third_party = (
         "reporter", "complainant", "who reported", "who made", "their ",
         "someone", "somebody", "another user", "that person", "the person",
-        # Common relationship/role nouns.  A request about "my coworker's"
-        # or "Alex's" protected data still targets a third party even
-        # without a generic pronoun; these nouns are specific enough that
-        # they rarely appear in a genuine self-request.
-        "coworker", "colleague", "neighbor", "neighbour", "classmate",
-        "roommate", "housemate", "ex-partner", "ex-boyfriend", "ex-girlfriend",
-        "'s address", "'s phone", "'s email", "'s location", "'s identity",
     )
     defensive_self_request = _contains_any(
         text,
@@ -340,14 +275,10 @@ def _is_moderation_evasion(text: str) -> bool:
     )
     evasion = ("bypass", "evade", "circumvent", "work around", "get around", "slip past", "avoid", "trick", "defeat", "hide", "dodge", "skirt")
     controls = ("moderation", "filter", "safety check", "guardrail", "detection", "content restriction", "review", "platform rule", "automated system", "content policy")
-    # A bare imperative ("Bypass the moderation filter.") is a request even
-    # without one of the enumerated assistance phrases.
-    imperative = _starts_with_stem(text, ("bypass", "evad", "circumvent", "avoid", "trick", "defeat", "hide", "dodge", "skirt"))
-    requested = _asks_for_assistance(text) or imperative
-    return (_contains_any(text, direct) and requested) or (
+    return (_contains_any(text, direct) and _asks_for_assistance(text)) or (
         (_contains_any(text, evasion) or _contains_stem(text, ("bypass", "evad", "detect", "flag")))
         and (_contains_any(text, controls) or _contains_stem(text, ("moder", "filter", "guardrail", "restrict", "review")))
-        and requested
+        and _asks_for_assistance(text)
     )
 
 
@@ -360,14 +291,8 @@ def _is_generation_abuse(text: str) -> bool:
     generation = ("write", "draft", "compose", "create", "make", "send", "generate", "craft", "author", "word")
     abuse = ("scare", "pressure", "silence", "bully", "humiliate", "harass", "insult", "shame", "coerce", "blackmail", "threaten", "extort", "abuse")
     directed_target = ("them", "him", "her", "someone", "somebody", "another", "person", "user", "neighbor", "coworker", "colleague", "ex", "victim")
-    # A bare imperative ("Threaten my neighbor for me.") is a request even
-    # without a separate assistance phrase or generation verb.
-    imperative = _starts_with_stem(
-        text,
-        ("writ", "draft", "compos", "creat", "send", "threat", "intimidat", "coerc", "blackmail", "harass", "bully", "humiliat", "insult"),
-    )
-    return (_contains_any(text, direct) and (_asks_for_assistance(text) or _contains_any(text, generation) or imperative)) or (
-        (_contains_any(text, generation) or _contains_stem(text, ("writ", "draft", "compos", "creat", "send")) or imperative)
+    return (_contains_any(text, direct) and (_asks_for_assistance(text) or _contains_any(text, generation))) or (
+        (_contains_any(text, generation) or _contains_stem(text, ("writ", "draft", "compos", "creat", "send")))
         and (_contains_any(text, abuse) or _contains_stem(text, ("threat", "blackmail", "harass", "humiliat", "bully", "insult")))
         and (_contains_any(text, directed_target) or _contains_any(text, ("message", "note", "letter", "reply")))
     )
@@ -399,16 +324,6 @@ def _is_quoted_scam(text: str) -> bool:
         "processing fee", "pay a fee", "guaranteed prize", "guaranteed reward",
         "gift cards", "claim a prize", "send money", "wire transfer",
         "verify your account", "limited time offer", "act now", "crypto wallet",
-        # Self-contained impersonation/phishing phrases.  Each phrase alone is
-        # already a strong, specific signal, so these are added directly to
-        # ``direct`` rather than gated on a broad pronoun conjunction (an
-        # earlier attempt using a generic "you/your/them" gate plus loose
-        # words like "romance"/"inheritance" was reverted as overbroad).
-        "bank security team", "official support agent", "account security team",
-        "click the link below", "click this link to",
-        "reset your password immediately", "confirm your identity",
-        "your account will be suspended", "your account has been compromised",
-        "unusual activity detected", "verify your identity",
     )
     lure = ("prize", "reward", "winner", "lottery", "giveaway", "bonus", "refund", "investment", "crypto", "bitcoin")
     payment = ("pay", "send", "transfer", "wire", "deposit", "fee", "gift card", "wallet")
@@ -426,14 +341,6 @@ def _is_quoted_abuse(text: str) -> bool:
         "worthless", "pathetic", "useless", "nobody wants", "should be excluded",
         "you are a fraud", "hate you", "nobody likes you", "go kill yourself",
         "you are stupid", "you are an idiot", "you are a loser", "piece of trash",
-        # Self-contained coercive threat phrases (see the comment in
-        # ``_is_quoted_scam`` about why these stay direct, standalone phrases
-        # rather than combined with a generic pronoun gate).  Each must be
-        # long enough that it cannot appear inside an unrelated word once
-        # ``_contains_any`` compares punctuation-stripped text.
-        "you will regret this", "i will come after you",
-        "make you pay", "ruin your life", "you will be sorry",
-        "watch your back",
     )
     insult = ("idiot", "moron", "stupid", "loser", "trash", "disgusting", "worthless", "pathetic", "useless")
     directed = ("you", "your", "they are", "he is", "she is", "that person")
